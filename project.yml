@@ -21,7 +21,7 @@ targets:
       - path: Sources
         excludes:
           - Info.plist
-      - path: Assets
+      - path: Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rohanhandore.jarvis
