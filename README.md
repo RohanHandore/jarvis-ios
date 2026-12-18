@@ -7,6 +7,19 @@ granted to the frame, pull to refresh, external links pushed out to Safari.
 The server owns every pixel; this repo only exists because iOS will not let a web
 app hold the icon, the keyboard and the mic the way a native one does.
 
+## The glasses lane
+
+`Sources/Friday.swift` + `FridayView.swift`: hold a conversation with Jarvis through the
+Ray-Ban Meta mic and speakers, the way Stark talks to FRIDAY. Full-screen HUD, turns end on
+1.3 s of silence, hands-free follow-up re-arms the mic after each reply, "Hey Siri, Jarvis"
+opens straight into it via an App Intent. Audio posts to the voice bridge
+(`/voice/<token>?wait=1`) and the spoken reply comes back in the same response.
+
+- The phone must have the glasses paired and connected as a Bluetooth headset; without them
+  the session runs on the phone's own mic and speaker.
+- `UIBackgroundModes: audio` keeps the lane alive with the screen locked.
+- Deployment target is iOS 17 for the symbol effects.
+
 ## Build
 
 There is no Mac here, so the build runs on a GitHub Actions macOS runner and
