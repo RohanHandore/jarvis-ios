@@ -190,9 +190,8 @@ final class Friday: NSObject, ObservableObject {
         body.append("Content-Type: audio/mp4\r\n\r\n".data(using: .utf8)!)
         body.append(data)
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
-        request.httpBody = body
 
-        task = URLSession.shared.uploadTask(with: request) { [weak self] data, response, error in
+        task = URLSession.shared.uploadTask(with: request, from: body) { [weak self] data, _, error in
             Task { @MainActor in
                 guard let self else { return }
                 self.task = nil

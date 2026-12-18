@@ -132,7 +132,7 @@ struct FridayView: View {
             ZStack {
                 Circle()
                     .fill(hue.opacity(0.10))
-                    .frame(width: 104 + friday.level * 60, height: 104 + friday.level * 60)
+                    .frame(width: coreSize, height: coreSize)
                     .blur(radius: 18)
                 Circle()
                     .strokeBorder(hue.opacity(0.55), lineWidth: 1.5)
@@ -152,6 +152,11 @@ struct FridayView: View {
         .buttonStyle(.plain)
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: friday.level)
         .animation(.easeInOut(duration: 0.25), value: friday.phase)
+    }
+
+    private var coreSize: CGFloat {
+        let base: CGFloat = 104
+        return base + friday.level * 60
     }
 
     private var glyph: String {
@@ -178,45 +183,55 @@ struct FridayView: View {
 
     private var reactor: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !appeared)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
             Canvas { ctx, size in
-                let mid = CGPoint(x: size.width / 2, y: size.height * 0.52)
-                let pulse = friday.phase == .idle ? 0.5 + 0.5 * sin(t * 0.9) : 1
-                for i in 0..<4 {
-                    let r = 128.0 + Double(i) * 46 + friday.level * 40
-                    var path = Path()
-                    path.addEllipse(in: CGRect(x: mid.x - r, y: mid.y - r, width: r * 2, height: r * 2))
-                    ctx.stroke(path,
-                               with: .color(hue.opacity((0.16 - Double(i) * 0.03) * pulse)),
-                               style: StrokeStyle(lineWidth: 1, dash: [2, i % 2 == 0 ? 9 : 5]))
-                }
-                var inner = Path()
-                let ir = 176.0
-                inner.addEllipse(in: CGRect(x: mid.x - ir, y: mid.y - ir, width: ir * 2, height: ir * 2))
-                ctx.stroke(inner, with: .color(hue.opacity(0.05)), lineWidth: 0.6)
-
-                let sweep = Angle.degrees(t * 26)
-                var arc = Path()
-                arc.addArc(center: mid, radius: 152,
-                           startAngle: sweep, endAngle: sweep + .degrees(52), clockwise: false)
-                ctx.stroke(arc, with: .color(hue.opacity(0.28)), lineWidth: 2)
-
-                let band = CGFloat((t.truncatingRemainder(dividingBy: 5)) / 5)
-                var scan = Path()
-                scan.addEllipse(in: CGRect(x: mid.x - 210, y: mid.y - 210, width: 420, height: 420))
-                ctx.stroke(scan, with: .color(hue.opacity(0.05 * (1 - band))), lineWidth: 1)
-
-                for i in 0..<5 {
-                    let a = t * 0.5 + Double(i) * (.pi * 2 / 5)
-                    let rr = 232.0 + 4 * sin(t * 1.7 + Double(i))
-                    let p = CGPoint(x: mid.x + cos(a) * rr, y: mid.y + sin(a) * rr)
-                    var dot = Path()
-                    dot.addEllipse(in: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4))
-                    ctx.fill(dot, with: .color(hue.opacity(0.3)))
-                }
+                draw(&ctx, size: size, t: context.date.timeIntervalSinceReferenceDate)
             }
         }
         .opacity(appeared ? 1 : 0)
         .ignoresSafeArea()
+    }
+
+    private func draw(_ ctx: inout GraphicsContext, size: CGSize, t: Double) {
+        let mid = CGPoint(x: size.width / 2, y: size.height * 0.52)
+        let pulse: Double = friday.phase == .idle ? 0.5 + 0.5 * sin(t * 0.9) : 1
+        let level = Double(friday.level)
+
+        for i in 0..<4 {
+            let r: Double = 128 + Double(i) * 46 + level * 40
+            let rect = CGRect(x: mid.x - r, y: mid.y - r, width: r * 2, height: r * 2)
+            var ring = Path()
+            ring.addEllipse(in: rect)
+            let alpha: Double = (0.16 - Double(i) * 0.03) * pulse
+            let dash: CGFloat = i % 2 == 0 ? 9 : 5
+            ctx.stroke(ring,
+                       with: .color(hue.opacity(alpha)),
+                       style: StrokeStyle(lineWidth: 1, dash: [2, dash]))
+        }
+
+        let ir: Double = 176
+        var inner = Path()
+        inner.addEllipse(in: CGRect(x: mid.x - ir, y: mid.y - ir, width: ir * 2, height: ir * 2))
+        ctx.stroke(inner, with: .color(hue.opacity(0.05)), lineWidth: 0.6)
+
+        let sweep = Angle.degrees(t * 26)
+        var arc = Path()
+        arc.addArc(center: mid, radius: 152,
+                   startAngle: sweep, endAngle: sweep + .degrees(52), clockwise: false)
+        ctx.stroke(arc, with: .color(hue.opacity(0.28)), lineWidth: 2)
+
+        let band = t.truncatingRemainder(dividingBy: 5) / 5
+        var scan = Path()
+        scan.addEllipse(in: CGRect(x: mid.x - 210, y: mid.y - 210, width: 420, height: 420))
+        ctx.stroke(scan, with: .color(hue.opacity(0.05 * (1 - band))), lineWidth: 1)
+
+        for i in 0..<5 {
+            let a = t * 0.5 + Double(i) * (.pi * 2 / 5)
+            let rr = 232 + 4 * sin(t * 1.7 + Double(i))
+            let px = mid.x + cos(a) * rr
+            let py = mid.y + sin(a) * rr
+            var dot = Path()
+            dot.addEllipse(in: CGRect(x: px - 2, y: py - 2, width: 4, height: 4))
+            ctx.fill(dot, with: .color(hue.opacity(0.3)))
+        }
     }
 }
