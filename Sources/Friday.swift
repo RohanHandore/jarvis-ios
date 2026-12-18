@@ -26,6 +26,7 @@ final class Friday: NSObject, ObservableObject {
     private var task: URLSessionUploadTask?
 
     private var levelMonitor: (() -> Void)?
+    private var observingRoute = false
 
     override init() {
         super.init()
@@ -61,19 +62,27 @@ final class Friday: NSObject, ObservableObject {
     }
 
     private func observeRoute() {
+        guard !observingRoute else { return }
+        observingRoute = true
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.pickBluetoothInput()
-                // A unplugged headset kills the recorder; start over if we were talking.
-                if self.phase == .listening || self.phase == .idle {
-                    self.stopRecording(discard: self.phase == .idle)
-                }
-            }
+            Task { @MainActor in self?.routeChanged() }
+        }
+    }
+
+    private func routeChanged() {
+        pickBluetoothInput()
+        // Only a lost input ends the take. setPreferredInput and HFP engaging both fire
+        // routeChange during primeSession, so stopping here cut every other turn to an
+        // empty clip (the 853-byte silence in voice.log).
+        guard phase == .listening else { return }
+        let inputs = AVAudioSession.sharedInstance().currentRoute.inputs
+        let hasBT = inputs.contains { $0.portType == .bluetoothHFP || $0.portType == .bluetoothLE }
+        if !hasBT && recorder?.isRecording != true {
+            stopRecording(discard: true)
         }
     }
 
@@ -170,8 +179,8 @@ final class Friday: NSObject, ObservableObject {
     // MARK: the turn
 
     private func send(_ url: URL) {
-        guard let data = try? Data(contentsOf: url) else {
-            fault = "Recording was empty."
+        guard let data = try? Data(contentsOf: url), data.count > 2000 else {
+            fault = "That clip was silence, sir."
             phase = .idle
             return
         }
