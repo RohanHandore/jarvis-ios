@@ -3,9 +3,9 @@ import SwiftUI
 
 /// "Hey Siri, Jarvis" opens the app straight into the glasses lane.
 struct TalkToJarvis: AppIntent {
-    static var title: LocalizedStringResource = "Talk to Jarvis"
-    static var description = IntentDescription("Open the glasses lane and start listening.")
-    static var openAppWhenRun: Bool = true
+    static let title: LocalizedStringResource = "Talk to Jarvis"
+    static let description = IntentDescription("Open the glasses lane and start listening.")
+    static let openAppWhenRun: Bool = true
 
     @MainActor
     func perform() async throws -> some IntentResult {

@@ -14,7 +14,7 @@ struct JarvisApp: App {
                 .ignoresSafeArea(.keyboard, edges: .bottom)
                 .onOpenURL { url in
                     // The Meta AI app hands registration and permission callbacks back here.
-                    GlassesDAT.shared.handle(url)
+                    Task { await GlassesDAT.shared.handle(url) }
                 }
         }
     }

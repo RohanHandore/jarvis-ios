@@ -13,7 +13,7 @@ import MWDATCamera
 import MWDATCore
 import UIKit
 
-enum GlassesError: LocalizedError {
+enum DATError: LocalizedError {
   case notRegistered
   case noDevice
   case permissionDenied
@@ -76,8 +76,8 @@ final class GlassesDAT {
 
   /// Every URL the Meta AI app hands back, unchanged.
   @discardableResult
-  func handle(_ url: URL) -> Bool {
-    (try? wearables.handleUrl(url)) ?? false
+  func handle(_ url: URL) async -> Bool {
+    (try? await wearables.handleUrl(url)) ?? false
   }
 
   // MARK: - Permission
@@ -97,11 +97,11 @@ final class GlassesDAT {
     idleTimer?.cancel()
     defer { armIdleTimer() }
 
-    guard wearables.registrationState == .registered else { throw GlassesError.notRegistered }
+    guard wearables.registrationState == .registered else { throw DATError.notRegistered }
     if await cameraPermission() != .granted, await !requestCamera() {
-      throw GlassesError.permissionDenied
+      throw DATError.permissionDenied
     }
-    guard !wearables.devices.isEmpty else { throw GlassesError.noDevice }
+    guard !wearables.devices.isEmpty else { throw DATError.noDevice }
 
     try startSessionIfNeeded()
     try await startStreamIfNeeded()
@@ -110,7 +110,7 @@ final class GlassesDAT {
       group.addTask { try await self.awaitPhoto() }
       group.addTask {
         try await Task.sleep(nanoseconds: 10_000_000_000)
-        throw GlassesError.timeout
+        throw DATError.timeout
       }
       let first = try await group.next()!
       group.cancelAll()
@@ -135,33 +135,33 @@ final class GlassesDAT {
       try new.start()
     } catch {
       session = nil
-      throw GlassesError.sessionFailed(String(describing: error))
+      throw DATError.sessionFailed(String(describing: error))
     }
   }
 
   private func startStreamIfNeeded() async throws {
     if camera != nil, camera?.stream.state == .streaming { return }
-    guard let session, session.state == .started else { throw GlassesError.sessionFailed("session not up") }
+    guard let session, session.state == .started else { throw DATError.sessionFailed("session not up") }
     let config = StreamConfiguration(
       videoCodec: VideoCodec.hvc1,
       resolution: StreamingResolution.low,
       frameRate: 24
     )
     do {
-      guard let newCamera = try session.addCamera(config: config) else { throw GlassesError.streamFailed("no camera") }
+      guard let newCamera = try session.addCamera(config: config) else { throw DATError.streamFailed("no camera") }
       camera = newCamera
-      newCamera.stream.photoDataPublisher.listen { [weak self] data in
-        Task { @MainActor in self?.finishPhoto(.success(data)) }
+      newCamera.stream.photoDataPublisher.listen { [weak self] photo in
+        Task { @MainActor in self?.finishPhoto(.success(photo.data)) }
       }.store(in: tokens)
       newCamera.stream.errorPublisher.listen { [weak self] error in
-        Task { @MainActor in self?.finishPhoto(.failure(GlassesError.streamFailed("\(error)"))) }
+        Task { @MainActor in self?.finishPhoto(.failure(DATError.streamFailed("\(error)"))) }
       }.store(in: tokens)
       newCamera.stream.start()
       try await waitForStream()
-    } catch let error as GlassesError {
+    } catch let error as DATError {
       throw error
     } catch {
-      throw GlassesError.streamFailed(error.localizedDescription)
+      throw DATError.streamFailed(error.localizedDescription)
     }
   }
 
@@ -170,14 +170,14 @@ final class GlassesDAT {
       if camera?.stream.state == .streaming { return }
       try await Task.sleep(nanoseconds: 250_000_000)
     }
-    throw GlassesError.streamFailed("never reached streaming")
+    throw DATError.streamFailed("never reached streaming")
   }
 
   private func awaitPhoto() async throws -> Data {
     try await withCheckedThrowingContinuation { continuation in
       pendingPhoto = continuation
       guard camera?.stream.capturePhoto(format: .jpeg) == true else {
-        finishPhoto(.failure(GlassesError.captureFailed))
+        finishPhoto(.failure(DATError.captureFailed))
         return
       }
     }
