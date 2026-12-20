@@ -33,7 +33,7 @@ jobs:
   ipa:
     needs: guard
     if: needs.guard.outputs.ready == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -41,9 +41,7 @@ jobs:
       - name: Newest Xcode 26
         run: |
           set -euo pipefail
-          CANDIDATE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
-          test -n "$CANDIDATE"
-          sudo xcode-select -s "$CANDIDATE"
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
 
       - name: Install XcodeGen
