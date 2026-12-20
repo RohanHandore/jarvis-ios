@@ -1,0 +1,113 @@
+name: build-signed
+
+# Needs the Wearables Developer Center project (MetaAppID, ClientToken) and a paid
+# Apple Developer Program team. Until the secrets exist this job fails fast and
+# the unsigned `build` workflow remains the one that ships.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          CERT: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          PROFILE: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+          TEAM: ${{ secrets.TEAM_ID }}
+          APPID: ${{ secrets.MWDAT_APP_ID }}
+          TOKEN: ${{ secrets.MWDAT_CLIENT_TOKEN }}
+        run: |
+          if [ -n "$CERT" ] && [ -n "$PROFILE" ] && [ -n "$TEAM" ] && [ -n "$APPID" ] && [ -n "$TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Signed build not ready: missing one of BUILD_CERTIFICATE_BASE64, PROVISIONING_PROFILE_BASE64, TEAM_ID, MWDAT_APP_ID, MWDAT_CLIENT_TOKEN." 
+          fi
+
+  ipa:
+    needs: guard
+    if: needs.guard.outputs.ready == 'true'
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Newest Xcode 26
+        run: |
+          set -euo pipefail
+          CANDIDATE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          test -n "$CANDIDATE"
+          sudo xcode-select -s "$CANDIDATE"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Import signing identity and profile
+        env:
+          CERT_B64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          CERT_PASS: ${{ secrets.P12_PASSWORD }}
+          PROFILE_B64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN=$RUNNER_TEMP/build.keychain
+          security create-keychain -p "" "$KEYCHAIN"
+          security set-keychain-settings -lut 900 "$KEYCHAIN"
+          security unlock-keychain -p "" "$KEYCHAIN"
+          echo "$CERT_B64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASS" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$PROFILE_B64" | base64 -d > "$RUNNER_TEMP/profile.mobileprovision"
+          UUID=$(security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" | plutil -extract UUID raw -)
+          cp "$RUNNER_TEMP/profile.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/"$UUID".mobileprovision
+
+      - name: Generate project with real DAT values
+        env:
+          MWDAT_APP_ID: ${{ secrets.MWDAT_APP_ID }}
+          MWDAT_CLIENT_TOKEN: ${{ secrets.MWDAT_CLIENT_TOKEN }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+        run: |
+          set -euo pipefail
+          exclusions=""
+          sed -i '' "s/MWDAT_APP_ID: \".*\"/MWDAT_APP_ID: \"$MWDAT_APP_ID\"/" project.yml
+          sed -i '' "s/MWDAT_CLIENT_TOKEN: \".*\"/MWDAT_CLIENT_TOKEN: \"$MWDAT_CLIENT_TOKEN\"/" project.yml
+          sed -i '' "s/MWDAT_TEAM_ID: \".*\"/MWDAT_TEAM_ID: \"$TEAM_ID\"/" project.yml
+          sed -i '' "s/DEVELOPMENT_TEAM: \"\"/DEVELOPMENT_TEAM: \"$TEAM_ID\"/" project.yml
+          sed -i '' "s/CODE_SIGNING_REQUIRED: NO/CODE_SIGNING_REQUIRED: YES/" project.yml
+          sed -i '' "s/CODE_SIGNING_ALLOWED: NO/CODE_SIGNING_ALLOWED: YES/" project.yml
+          xcodegen generate
+
+      - name: Build archive
+        run: |
+          xcodebuild \
+            -project Jarvis.xcodeproj \
+            -scheme Jarvis \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Jarvis.xcarchive \
+            DEVELOPMENT_TEAM="${{ secrets.TEAM_ID }}" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            archive
+
+      - name: Export ipa
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath build/Jarvis.xcarchive \
+            -exportOptionsPlist ExportOptions.plist \
+            -exportPath build/export \
+            -allowProvisioningUpdates
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-signed-ipa
+          path: build/export/*.ipa
