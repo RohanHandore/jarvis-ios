@@ -27,7 +27,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Talk to Jarvis through your glasses.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Attach a photo to a message.</string>
+	<string>Let Jarvis see what you are pointing at through the phone.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Attach a photo to a message.</string>
 	<key>UIApplicationSceneManifest</key>

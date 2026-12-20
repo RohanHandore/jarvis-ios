@@ -1,12 +1,14 @@
 import Foundation
 
 enum Config {
-    /// The voice bridge on the front door. The token is the same one the /talk lane uses;
-    /// it only reaches his own agent.
-    static let voiceBase = "https://jarvis.rohanhandore.com"
+    static let base = "https://jarvis.rohanhandore.com"
+    /// The voice bridge, reachable in the app's ear only: it transcribes, the shim answers.
     static let voiceToken = "eIivCx-KwdgppAK7JWu1nwXEhwf5I0xnyIOa5bKcpgk"
+    /// The public shim behind the front door (`/glasses/v1/ask`, `/look`) — the same door
+    /// Visor answers on, so the feature set on the phone matches the Android pair.
+    static let glassesKey = "6363f0ccfe658ce4775627f7ca6abe095cab0dc3bdb137da681a95df541e0189"
 
     static var endpoint: URL {
-        URL(string: "\(voiceBase)/voice/\(voiceToken)?wait=1")!
+        URL(string: "\(base)/voice/\(voiceToken)?wait=1&transcriptOnly=1")!
     }
 }

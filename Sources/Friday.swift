@@ -1,9 +1,9 @@
 import AVFoundation
 import SwiftUI
 
-/// The glasses lane: hold a conversation with Jarvis through the Ray-Ban Meta mic and
-/// speakers, the way Stark talks to FRIDAY. Audio goes to the voice bridge, the bridge
-/// transcribes and answers, the answer is spoken back into the glasses.
+/// The glasses lane, the iPhone twin of what Visor does on Android: the bridge gives us the
+/// words from the glasses mic, the shim turns them into a real agent turn, the reply is spoken
+/// back into the glasses.
 @MainActor
 final class Friday: NSObject, ObservableObject {
     enum Phase: Equatable { case idle, listening, thinking, speaking }
@@ -23,7 +23,11 @@ final class Friday: NSObject, ObservableObject {
     private var capTimer: Timer?
     private var heardVoice = false
     private let speaker = AVSpeechSynthesizer()
-    private var task: URLSessionUploadTask?
+    private var task: Task<Void, Never>?
+    static let lookPhrases: [String] = [
+        "what am i looking at", "what's this", "what is this", "can you see",
+        "read this", "look at this", "take a look", "describe this", "what's in front"
+    ]
 
     private var levelMonitor: (() -> Void)?
     private var observingRoute = false
@@ -188,9 +192,73 @@ final class Friday: NSObject, ObservableObject {
         phase = .thinking
         Haptics.thud()
 
+        // The transcript comes from the bridge's own ear, then the question goes to the shim,
+        // exactly as Visor does it on Android.
+        task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let heard = try await self.transcribe(url)
+                guard !heard.isEmpty else { throw GlassesError.server("That clip was silence, sir.") }
+                self.heard = heard
+                let reply: String
+                if Self.wantsLook(heard) {
+                    let photo = await self.captureFrame()
+                    reply = try await GlassesClient.look(heard, photo: photo)
+                } else {
+                    reply = try await GlassesClient.ask(heard)
+                }
+                guard !reply.isEmpty else { throw GlassesError.server("No reply came back.") }
+                self.speak(reply)
+            } catch {
+                if !(error is CancellationError) {
+                    self.fail(error.localizedDescription)
+                }
+            }
+            self.task = nil
+        }
+    }
+
+    static func wantsLook(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return lookPhrases.contains { lower.contains($0) }
+    }
+
+    /// A still from the phone's own camera while the turn runs: the shim takes a frame through
+    /// Visor's door, which an iPhone has not got.
+    private func captureFrame() async -> Data? {
+        await withCheckedContinuation { cont in
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video,
+                                                       position: .back),
+                  let input = try? AVCaptureDeviceInput(device: device) else {
+                cont.resume(returning: nil)
+                return
+            }
+            let session = AVCaptureSession()
+            session.sessionPreset = .photo
+            guard session.canAddInput(input) else { cont.resume(returning: nil); return }
+            session.addInput(input)
+            let output = AVCapturePhotoOutput()
+            guard session.canAddOutput(output) else { cont.resume(returning: nil); return }
+            session.addOutput(output)
+            session.startRunning()
+            Self.capture = FrameGrabber { data in
+                session.stopRunning()
+                Self.capture = nil
+                cont.resume(returning: data)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                Self.capture?.shoot(output)
+            }
+        }
+    }
+
+    private static var capture: FrameGrabber?
+
+    private func transcribe(_ url: URL) async throws -> String {
+        guard let data = try? Data(contentsOf: url) else { return "" }
         var request = URLRequest(url: Config.endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 240
+        request.timeoutInterval = 90
         let boundary = "jarvis-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         var body = Data()
@@ -200,33 +268,10 @@ final class Friday: NSObject, ObservableObject {
         body.append(data)
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
 
-        task = URLSession.shared.uploadTask(with: request, from: body) { [weak self] data, _, error in
-            Task { @MainActor in
-                guard let self else { return }
-                self.task = nil
-                if let error, (error as? URLError)?.code != .cancelled {
-                    self.fail("No answer: \(error.localizedDescription)")
-                    return
-                }
-                guard let data,
-                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    self.fail("The bridge sent nothing usable.")
-                    return
-                }
-                if let err = json["error"] as? String {
-                    self.fail(err)
-                    return
-                }
-                let text = (json["reply"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                self.heard = (json["transcript"] as? String) ?? ""
-                guard !text.isEmpty else {
-                    self.fail("No reply came back.")
-                    return
-                }
-                self.speak(text)
-            }
-        }
-        task?.resume()
+        let (payload, _) = try await URLSession.shared.upload(for: request, from: body)
+        guard let json = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else { return "" }
+        return (json["transcript"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     private func fail(_ message: String) {

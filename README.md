@@ -12,8 +12,11 @@ app hold the icon, the keyboard and the mic the way a native one does.
 `Sources/Friday.swift` + `FridayView.swift`: hold a conversation with Jarvis through the
 Ray-Ban Meta mic and speakers, the way Stark talks to FRIDAY. Full-screen HUD, turns end on
 1.3 s of silence, hands-free follow-up re-arms the mic after each reply, "Hey Siri, Jarvis"
-opens straight into it via an App Intent. Audio posts to the voice bridge
-(`/voice/<token>?wait=1`) and the spoken reply comes back in the same response.
+opens straight into it via an App Intent. Audio still posts to the voice bridge but in transcript-only mode
+(`?transcriptOnly=1`), so it supplies the words and nothing else; the question then goes to the
+glasses shim, the same `/v1/ask` and `/v1/look` door Visor answers on for Android, and that
+reply is spoken. A look question ("what am I looking at", "read this") takes a still from the
+phone camera and posts it to `/v1/look`.
 
 - The phone must have the glasses paired and connected as a Bluetooth headset; without them
   the session runs on the phone's own mic and speaker.
